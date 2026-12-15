@@ -1,0 +1,11 @@
+{
+  "name": "radarlive",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:js": "node --test tests/geo.test.js",
+    "test:py": "python -m pytest",
+    "start": "python -m uvicorn server.main:app --host 0.0.0.0 --port 8000"
+  }
+}

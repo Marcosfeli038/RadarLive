@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Compartilhe e acompanhe localização em tempo real com um código de convite." />
+  <title>RadarLive — Localização em Tempo Real</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="map"></div>
+  <div id="boot-error" class="boot-error hidden" role="alert"></div>
+  <div id="wake-note" class="wake-note hidden" role="status"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse-dot"></span>
+      <h1>RadarLive</h1>
+      <span id="mode-badge" class="mode-badge hidden" title="Sem servidor: só funciona entre abas deste navegador">LOCAL</span>
+    </div>
+    <div class="mode-switch" role="tablist">
+      <button id="tab-share" class="tab-btn active" role="tab" aria-selected="true">Compartilhar</button>
+      <button id="tab-track" class="tab-btn" role="tab" aria-selected="false">Rastrear</button>
+    </div>
+  </header>
+
+  <!-- Avisos fixos no topo -->
+  <div class="top-stack">
+    <div id="share-banner" class="banner share hidden" role="status">
+      <span class="banner-dot"></span>
+      <span id="banner-text" class="banner-text"></span>
+      <button id="btn-pause" class="mini" type="button">Pausar</button>
+      <button id="btn-banner-stop" class="mini danger" type="button">Parar</button>
+    </div>
+    <div id="sos-banner" class="banner sos hidden" role="alert">
+      <span id="sos-text" class="banner-text"></span>
+      <button id="btn-sos-view" class="mini" type="button">Ver</button>
+      <button id="btn-sos-dismiss" class="mini" type="button">Dispensar</button>
+    </div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <!-- Botões flutuantes -->
+  <div class="fab-col">
+    <button id="btn-follow" class="fab on" type="button" aria-pressed="true" title="Seguir posição automaticamente">◎<span>Seguir</span></button>
+    <button id="btn-tiles" class="fab" type="button" title="Trocar o estilo do mapa (escuro, claro, satélite)">◐<span>Mapa</span></button>
+    <button id="btn-install" class="fab hidden" type="button" title="Instalar como aplicativo">⤓<span>Instalar</span></button>
+  </div>
+
+  <!-- Painel: compartilhar -->
+  <section id="panel-share" class="card-panel">
+    <button class="collapse-btn" type="button" aria-expanded="true" aria-label="Minimizar painel">▾</button>
+    <h2>Transmitir minha localização</h2>
+    <p class="subtitle">Gere um código único para que outra pessoa acompanhe você em tempo real.</p>
+
+    <div id="share-setup">
+      <label class="field-label" for="sender-name">Seu nome ou apelido</label>
+      <input type="text" id="sender-name" placeholder="Ex: Marcos" maxlength="24" autocomplete="nickname" />
+
+      <label class="field-label" for="expire-time">Tempo de validade</label>
+      <select id="expire-time">
+        <option value="15">15 minutos</option>
+        <option value="60" selected>1 hora</option>
+        <option value="240">4 horas</option>
+        <option value="1440">24 horas</option>
+        <option value="0">Contínuo (até encerrar)</option>
+      </select>
+
+      <button id="btn-start-share" class="btn primary" type="button">Gerar Código e Iniciar</button>
+      <p class="privacy-note">Quem tiver o código verá sua posição, velocidade e bateria enquanto o compartilhamento estiver ativo. Você pode pausar, revogar o código ou encerrar a qualquer momento.</p>
+    </div>
+
+    <div id="share-active" class="hidden">
+      <div class="code-box">
+        <span class="code-label">CÓDIGO DE ACESSO</span>
+        <div class="code-value" id="generated-code">------</div>
+        <span class="timer-badge" id="share-timer">Ativo</span>
+        <span class="conn-badge" id="share-conn" data-state="connecting">Conectando…</span>
+      </div>
+
+      <p id="share-local" class="warn-line hidden">Modo local: este código só funciona em outras abas deste navegador, não em outros aparelhos.</p>
+      <p id="share-warn" class="warn-line hidden" role="alert"></p>
+
+      <div class="btn-row">
+        <button id="btn-copy-code" class="btn secondary" type="button">Copiar código</button>
+        <button id="btn-copy-link" class="btn secondary" type="button">Copiar link</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-whatsapp" class="btn secondary" type="button">WhatsApp</button>
+        <button id="btn-native-share" class="btn secondary hidden" type="button">Compartilhar…</button>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="stat"><span class="stat-label">Velocidade</span><span class="stat-val" id="share-speed">--</span></div>
+        <div class="stat"><span class="stat-label">Precisão</span><span class="stat-val" id="share-acc">-- m</span></div>
+        <div class="stat"><span class="stat-label">Bateria</span><span class="stat-val" id="share-bat">--%</span></div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-sos" class="btn sos-btn" type="button">SOS</button>
+        <button id="btn-regen" class="btn secondary" type="button">Novo código</button>
+      </div>
+
+      <label class="sim-toggle">
+        <input type="checkbox" id="chk-simulate" />
+        <span>Simular deslocamento (modo teste no PC)</span>
+      </label>
+
+      <button id="btn-stop-share" class="btn danger" type="button">Encerrar compartilhamento</button>
+    </div>
+  </section>
+
+  <!-- Painel: rastrear -->
+  <section id="panel-track" class="card-panel hidden">
+    <button class="collapse-btn" type="button" aria-expanded="true" aria-label="Minimizar painel">▾</button>
+    <h2>Acompanhar localização</h2>
+    <p class="subtitle">Insira o código enviado pela outra pessoa para visualizar no mapa.</p>
+
+    <div id="track-setup">
+      <div class="code-input-row">
+        <input type="text" id="input-code" placeholder="EX: A7K9P2" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código de acesso" />
+        <button id="btn-start-track" class="btn primary" type="button">Rastrear</button>
+      </div>
+    </div>
+
+    <div id="track-active" class="hidden">
+      <div class="target-header">
+        <div>
+          <span id="track-status" class="status-pill idle">● CONECTANDO</span>
+          <h3><span id="target-name">Usuário</span> <span id="target-sim" class="sim-tag hidden">simulado</span></h3>
+        </div>
+        <span class="code-mini" id="tracking-code-badge">------</span>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="stat"><span class="stat-label">Velocidade</span><span class="stat-val" id="track-speed">--</span></div>
+        <div class="stat"><span class="stat-label">Distância</span><span class="stat-val" id="track-dist">--</span></div>
+        <div class="stat"><span class="stat-label">Bateria</span><span class="stat-val" id="track-bat">--%</span></div>
+      </div>
+
+      <p class="last-update" id="track-updated">Aguardando sinal GPS...</p>
+      <p class="eta-line hidden" id="track-eta"></p>
+
+      <div class="btn-row wrap">
+        <button id="btn-fit" class="btn secondary" type="button" title="Mostrar você e a pessoa no mapa">Ver os dois</button>
+        <button id="btn-route" class="btn secondary" type="button">Rota</button>
+        <button id="btn-navigate" class="btn secondary" type="button" title="Abrir a navegação no app de mapas">Navegar</button>
+        <button id="btn-center-target" class="btn secondary" type="button">Centralizar</button>
+        <button id="btn-geofence" class="btn secondary" type="button">Área</button>
+        <button id="btn-gpx" class="btn secondary" type="button">GPX</button>
+      </div>
+
+      <div id="geofence-box" class="geofence-box hidden">
+        <label class="field-label" for="geo-radius">Avisar quando a pessoa entrar/sair de uma área de</label>
+        <select id="geo-radius">
+          <option value="100">100 m</option>
+          <option value="300" selected>300 m</option>
+          <option value="500">500 m</option>
+          <option value="1000">1 km</option>
+        </select>
+        <div class="btn-row">
+          <button id="btn-geo-me" class="btn secondary" type="button">Na minha posição</button>
+          <button id="btn-geo-map" class="btn secondary" type="button">Escolher no mapa</button>
+        </div>
+        <button id="btn-geo-clear" class="btn danger hidden" type="button">Remover área</button>
+      </div>
+
+      <button id="btn-stop-track" class="btn danger" type="button">Sair</button>
+    </div>
+  </section>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/boot-check.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
